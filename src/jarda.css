@@ -161,3 +161,9 @@
 /* 3.2: bílý text na oranžové měl kontrast 3,05 : 1 (WCAG AA chce 4,5 : 1) → tmavší oranžová jen pod textem tlačítek */
 .pmj-root .pmj-btn-primary,.pmj-root .pmj-chip-hot{background:#B85600;border-color:#B85600}
 .pmj-root .pmj-btn-primary:hover,.pmj-root .pmj-chip-hot:hover{background:#A34C00;border-color:#A34C00}
+/* 3.3 AI poradce: odkaz vypadá jako ostatní čipy a tlačítka */
+.pmj-root a.pmj-chip{display:inline-flex;align-items:center;text-decoration:none!important;color:var(--pmj-t)!important}
+.pmj-root .pmj-chip-ai{border-style:dashed}
+.pmj-root .pmj-ai{margin-top:8px}
+.pmj-root .pmj-ai-note{margin-top:8px}
+.pmj-root .pmj-ai-note,.pmj-root .pmj-ai .pmj-small{color:#55595e}

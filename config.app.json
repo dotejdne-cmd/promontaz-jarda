@@ -14,6 +14,33 @@
     "b2b_hint_from_czk": 15000,
     "_readme": "Do košíku jen po ověření na stránce produktu (jednotka, Obsah balení, min/krok/max, cena, kód). b2b_hint_from_czk: od této částky Jarda nabídne nacenění (bez slibu slevy)."
   },
+  "ai_advisor": {
+    "_readme": "AI poradce ProMontaz.cz (3.3+): jen odkaz do ChatGPT v nové záložce, bez API a bez síťových požadavků. enabled=false funkci okamžitě vypne (do 10 min, cache Pages), url musí být https. Složitý dotaz = otazník, aspoň complex_min_words slov, nebo slovo z complex_words (krátká slova celá, od 5 znaků stačí začátek). Do ChatGPT se nic nepředává.",
+    "enabled": true,
+    "url": "https://chatgpt.com/b/promontaz-cz",
+    "complex_min_words": 8,
+    "complex_words": [
+      "jak",
+      "jaky",
+      "jaka",
+      "jake",
+      "jakou",
+      "proc",
+      "cim",
+      "porad",
+      "doporuc",
+      "rozdil",
+      "vhodn",
+      "srovn",
+      "porovn",
+      "navrh",
+      "vybrat",
+      "zvolit",
+      "versus",
+      "vs",
+      "nahrad"
+    ]
+  },
   "quote": {
     "max_files": 10,
     "max_total_mb": 10,
@@ -72,7 +99,12 @@
     "calc_hint": "Nevíte, kolik toho potřebujete?",
     "import_intro": "Vložte seznam (i z Excelu nebo e-mailu). Ke každé položce najdu produkt v katalogu a upozorním, co je potřeba upřesnit.",
     "import_note": "Zaškrtnuté položky přidám jako konkrétní produkt, ostatní jako text k nacenění. Cenu, balení a dostupnost potvrdí obchodník.",
-    "import_b2b": "Větší seznam vám obchodník nacení i s dopravou na stavbu."
+    "import_b2b": "Větší seznam vám obchodník nacení i s dopravou na stavbu.",
+    "ai_label": "✨ Poradit se s AI",
+    "ai_aria": "Poradit se s AI. Poradce se otevře v ChatGPT v nové záložce.",
+    "ai_note": "AI poradce se otevře v ChatGPT v nové záložce. Váš košík, seznam i rozepsaná poptávka tu zůstanou. Odpovědi AI jsou orientační, cenu a dostupnost potvrdí obchodník. Do chatu nepište osobní údaje.",
+    "ai_hint_nofind": "Nenašli jste? S výběrem materiálu vám může poradit AI poradce ProMontaz.cz.",
+    "ai_hint_complex": "Složitější dotaz? S výběrem materiálu vám může poradit AI poradce ProMontaz.cz."
   },
   "intent_rules": {
     "doprava": {

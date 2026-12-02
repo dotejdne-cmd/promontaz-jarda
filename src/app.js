@@ -5,16 +5,17 @@ import { prepRules, classify } from './intent.js';
 import { probe, formText, mailto, copyText, mailBody, noLinks } from './fallback.js';
 import { parseQty, parseLines, qtyLabel } from './qty.js';
 import { fetchProduct, plan, sameCode } from './buy.js';
+import { advisorCfg, isComplex } from './advisor.js';
 
 window.__pmjApp = function (X) {
   var C = X.C, SD = X.SD || {}, track = X.track, root = X.root, fab = X.fab;
   document.head.appendChild(h('style', { id: 'pmj-style', text: __CSS__ }));
 
   /* config.app.json (pravidla, texty v3). Bez něj Jarda funguje dál: volný text se bere jako hledání. */
-  var A = { texts_v3: {}, intent_rules: {}, synonyms: {}, quote: {}, cart_add: {}, contact: {}, shipping: null, calculators: [] }, RULES = {}, SYN = {};
+  var A = { texts_v3: {}, intent_rules: {}, synonyms: {}, quote: {}, cart_add: {}, contact: {}, ai_advisor: {}, shipping: null, calculators: [] }, RULES = {}, SYN = {}, AI = null;
   var cfgP = (X.appCfg || fetchJSON(X.root_url + 'config.app.json', 6000)).then(function (j) { merge(A, j); }, function () {}).then(function () {
     if (window.PMJ_APP_CONFIG_OVERRIDE) merge(A, window.PMJ_APP_CONFIG_OVERRIDE);
-    RULES = prepRules(A.intent_rules); SYN = prepSynonyms(A.synonyms);
+    RULES = prepRules(A.intent_rules); SYN = prepSynonyms(A.synonyms); AI = advisorCfg(A.ai_advisor);
   });
 
   /* ---------- texty ---------- */
@@ -157,6 +158,23 @@ window.__pmjApp = function (X) {
       link('E-mail', 'mailto:' + c.email + (prefix ? '?subject=' + encodeURIComponent(prefix) : ''), '', false, function () { track('jarda_contact_click', { channel: 'email', context: ctx || 'general' }); })]);
   }
 
+  /* ---------- AI poradce (3.3) ----------
+     Pouhý odkaz do ChatGPT v nové záložce (target=_blank, rel=noopener noreferrer). Tato stránka se nemění, takže košík, seznam
+     i rozepsaná poptávka zůstávají; neodesílá se dotaz ani žádný údaj. Měří se jen klik (jarda_ai_advisor_click: zdroj + typ stránky). */
+  function aiLink(src, cls) {
+    var a = h('a', { class: cls, href: AI.url, target: '_blank', rel: 'noopener noreferrer', text: T('ai_label'),
+      'aria-label': T('ai_aria') });
+    function tr() { track('jarda_ai_advisor_click', { ai_source: src, page_type: SD.pageType || '' }); }
+    a.addEventListener('click', tr);
+    a.addEventListener('auxclick', function (e) { if (e.button === 1) tr(); }); // prostřední tlačítko myši otevře také novou záložku
+    return a;
+  }
+  /* nabídka v odpovědi Jardy: věta proč + tlačítko + jasné „otevře se v ChatGPT“ */
+  function aiOffer(src, hintKey) {
+    if (!AI) return null;
+    return h('div', { class: 'pmj-ai' }, [p(T(hintKey)), actions([aiLink(src, 'pmj-btn pmj-btn-ghost')]), p(T('ai_note'), 'pmj-small')]);
+  }
+
   /* ---------- kontext stránky ---------- */
   function currentProduct() {
     var pr = SD.product, name = pr && pr.name, code = pr && pr.code;
@@ -198,14 +216,16 @@ window.__pmjApp = function (X) {
       ['najit', 'Najít materiál', find],
       ['nacenit', 'Nacenit seznam nebo fotku', function () { showQuote('chip'); }],
       ['vlozit', 'Vložit seznam materiálu', importForm],
+    ].concat(AI ? [['ai', T('ai_label'), null, 0, 'menu']] : [], [
       ['spotreba', 'Spočítat spotřebu', calc],
       ['doprava', 'Doprava a platba', shipping],
       ['objednavka', 'Moje objednávka', orderStatus],
       ['clovek', 'Napsat obchodníkovi', human]
-    ]);
+    ]));
   }
   function chipRow(defs) {
     return h('div', { class: 'pmj-chips', role: 'group', 'aria-label': 'Možnosti' }, defs.map(function (c) {
+      if (c[4] && AI) return aiLink(c[4], 'pmj-chip pmj-chip-ai'); // AI poradce je odkaz (nová záložka), ne tlačítko
       return h('button', { type: 'button', class: 'pmj-chip' + (c[3] ? ' pmj-chip-hot' : ''), text: c[1],
         onclick: function () { track('jarda_chip_click', { chip: c[0], page_type: SD.pageType || '' }); you(c[1]); c[2](); } });
     }));
@@ -231,7 +251,7 @@ window.__pmjApp = function (X) {
       var ci = cartInfo();
       if (ci && C.context && C.context.cart_quote_chip !== false) kids.push(p(T('cart_quote'), 'pmj-small'));
       kids.push(resumeRow());
-      return say(kids.concat([chipRow(chipDefs())]), 'pmj-bot', 'intro');
+      return say(kids.concat([chipRow(chipDefs()), AI ? p(T('ai_note'), 'pmj-small pmj-ai-note') : null]), 'pmj-bot', 'intro');
     }, true);
     if (firstIntro) {
       firstIntro = false;
@@ -465,6 +485,7 @@ window.__pmjApp = function (X) {
           acts.push(edit());
           acts.push(btn('Poslat fotku nebo seznam', function () { showQuote('no_results'); }));
           kids.push(actions(acts));
+          kids.push(aiOffer('no_results', 'ai_hint_nofind'));
           return say(kids, 'pmj-bot', k);
         });
         if (after) after();
@@ -476,6 +497,7 @@ window.__pmjApp = function (X) {
           h('a', { href: '/vyhledavani/?string=' + encodeURIComponent(q), text: 'Zobrazit všech ' + r.total + ' v e-shopu' })]));
         kids2.push(p(T('price_note'), 'pmj-small'));
         kids2.push(calcFor(q));
+        if (isComplex(q, AI)) kids2.push(aiOffer('complex', 'ai_hint_complex'));
         kids2.push(h('p', { class: 'pmj-small' }, [T('not_listed') + ' ', h('button', { type: 'button', class: 'pmj-linkbtn', text: 'Přidat „' + label + '“', onclick: function () { addFree(q, req); } })]));
         kids2.push(actions([edit()]));
         return say(kids2, 'pmj-bot', k);
@@ -485,7 +507,7 @@ window.__pmjApp = function (X) {
       remove(wait);
       track('jarda_search', { search_term: q, results_count: -1, index_error: true });
       screen(k, 'Hledání ' + title, function () {
-        return say([p(T('index_error')), actions([btn('Přidat „' + label + '“ k nacenění', function () { addFree(q, req); }, 'pmj-btn-primary'), waButton(null, 'index_error'), edit()])], 'pmj-bot', k);
+        return say([p(T('index_error')), actions([btn('Přidat „' + label + '“ k nacenění', function () { addFree(q, req); }, 'pmj-btn-primary'), waButton(null, 'index_error'), edit()]), aiOffer('index_error', 'ai_hint_nofind')], 'pmj-bot', k);
       });
     });
   }

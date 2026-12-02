@@ -29,6 +29,12 @@ if (app.shipping) {
   if (app.shipping.free_from_czk != null && !app.shipping.free_note) fail('config.app.json: doprava zdarma bez podmínek (shipping.free_note)');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(app.shipping.verified || '')) fail('config.app.json: shipping.verified (datum ověření na webu)');
 }
+if (app.ai_advisor && app.ai_advisor.enabled) { // AI poradce (3.3): jen odkaz do ChatGPT, žádné API
+  let u = null; try { u = new URL(app.ai_advisor.url); } catch {}
+  if (!u || u.protocol !== 'https:' || u.hostname !== 'chatgpt.com' || u.username || u.password) fail('config.app.json: ai_advisor.url musí být https://chatgpt.com/…');
+  for (const k of ['ai_label', 'ai_aria', 'ai_note', 'ai_hint_nofind', 'ai_hint_complex']) if (!app.texts_v3[k]) fail(`config.app.json: texts_v3.${k} chybí`);
+  if (!/ChatGPT/.test(app.texts_v3.ai_note || '') || !/ChatGPT/.test(app.texts_v3.ai_aria || '')) fail('config.app.json: texty AI poradce musí říkat, že se otevře v ChatGPT');
+}
 for (const c of app.calculators || []) if (!/^\/kalkulacky\/[a-z0-9-]+\/$/.test(c.u) || !c.t) fail(`config.app.json: kalkulačka ${c.u}`);
 if (!Array.isArray(cfg.intents.doprava)) fail('config.json: intents musí zůstat ve tvaru pro v2 (pole slov)');
 if (cfg.facts.free_shipping_from_czk != null && !process.env.ALLOW_FREE_SHIPPING) console.warn('! doprava zdarma je zapnutá – musí ji potvrdit majitel');

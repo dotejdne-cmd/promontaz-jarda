@@ -2,7 +2,8 @@
 
 Lehký průvodce nákupem bez AI a bez placených služeb. Najde materiál v katalogu (fotka, cena s DPH, kód, odkaz), vloží jednoduché produkty do košíku přes Shoptet, sestaví seznam k nacenění a odešle B2B poptávku i s přílohami. Na dotazy k dopravě, platbě, objednávkám a fakturám odpovídá jen texty z configu a odkazy. Nic si nevymýšlí: žádná skladovost, termíny, slevy ani technická doporučení.
 
-**Stav (20. 11. 2026):** zákazníci mají **3.2.0** (kanál `stable`, vydáno na základě předběžného schválení majitele). Rollback: `"stable": "3.1.1"` + `npm run build` + commit do `main`. Viz [Novinky 3.2](#novinky-32).
+**Stav (2. 12. 2026):** zákazníci mají **3.2.0** (kanál `stable`, vydáno na základě předběžného schválení majitele). Rollback: `"stable": "3.1.1"` + `npm run build` + commit do `main`. Viz [Novinky 3.2](#novinky-32).
+**3.3.0 (AI poradce) je připravena jako testovací verze, `stable` zůstává 3.2.0** – viz [Novinky 3.3](#novinky-33) a postup vydání tam.
 
 **3.1.1** (oprava proti 3.1.0, chyba byla i v 3.0.7):
 - Poptávka s přílohami spouštěla automatické sledování formulářů v GA4 (`form_start` a `form_submit`, zjištěno živě s funkčním gtag.js). Gtag přepisuje `HTMLFormElement.prototype.submit`, proto se skrytý formulář teď odesílá nativní funkcí z prázdného iframe. Ověřeno skutečnou poptávkou: přijata, 0× `form_*`.
@@ -98,6 +99,41 @@ Zápatí bude mít jediný řádek, **kanál** `dist/stable/jarda.min.js`:
 
 **Osobní údaje.** E-mail, telefon, IČO ani poznámka nikdy nejdou do měření. Hledané výrazy se čistí od e-mailů a telefonních čísel. Kontakt se ukládá jen do `sessionStorage` a po přijetí se maže.
 
+## Novinky 3.3
+
+**AI poradce ProMontaz.cz** (oficiální firemní poradce v ChatGPT). Jarda ho jen **nabídne odkazem**; žádné API, žádný iframe, žádná knihovna, žádná placená služba a žádný síťový požadavek (ChatGPT se nestahuje, dokud zákazník neklikne – ověřeno testem).
+
+- **Kde se nabízí.**
+  - Hlavní nabídka: čip **„✨ Poradit se s AI“** (za „Vložit seznam materiálu“) a pod čipy věta, že se poradce otevře v ChatGPT.
+  - Neúspěšné hledání (bez výsledků) a nedostupný katalog: věta „Nenašli jste?…“, tlačítko a upozornění na ChatGPT.
+  - Složitější dotaz (výsledky se zobrazí jako vždy, nabídka AI přibude pod nimi): dotaz s otazníkem, aspoň 8 slov, nebo slovo z `ai_advisor.complex_words` (jak, jaký, proč, čím, poradit, doporučit, rozdíl, vhodný, srovnat…). Běžné hledání („OSB 18“, „vrut 5x60“) AI nenabízí.
+- **Jak se otevře.** Je to obyčejný odkaz `<a target="_blank" rel="noopener noreferrer">`. Stránka ProMontaz.cz ani panel Jardy se nemění, takže **košík, seznam k nacenění, rozepsaná poptávka i přílohy zůstanou** (test porovnává stav před a po kliku). `noreferrer` = ChatGPT nedostane adresu stránky. Z dotazu ani ze seznamu se do ChatGPT nic nepředává.
+- **Jasně řečeno zákazníkovi.** U každé nabídky: „AI poradce se otevře v ChatGPT v nové záložce. Váš košík, seznam i rozepsaná poptávka tu zůstanou. Odpovědi AI jsou orientační, cenu a dostupnost potvrdí obchodník. Do chatu nepište osobní údaje.“ Čtečka obrazovky čte „Poradit se s AI. Poradce se otevře v ChatGPT v nové záložce.“
+- **Konfigurace** (`config.app.json` → `ai_advisor`, texty v `texts_v3.ai_*`):
+  ```json
+  "ai_advisor": { "enabled": true, "url": "https://chatgpt.com/b/promontaz-cz", "complex_min_words": 8, "complex_words": ["jak", "jaky", "porad", …] }
+  ```
+  `enabled: false` funkci vypne (nabídka zmizí všude), neplatná nebo ne-https adresa také. Změna se projeví do 10 min (cache Pages), bez nového buildu. Build odmítne `url` mimo `https://chatgpt.com/…` a texty, které by neříkaly „ChatGPT“. Config čtou jen 3.3+ (starší verze klíč ignorují).
+- **Měření.** Nová událost **`jarda_ai_advisor_click`** jen do GA4 (`send_to: GA4`): `ai_source` (`menu` / `no_results` / `index_error` / `complex`) a `page_type`, plus běžné `jarda_version`. Bez hledaného výrazu, seznamu a osobních údajů. Počítá klik levým i prostředním tlačítkem; otevření „z kontextové nabídky“ nezachytí nic.
+- **Beze změny.** Hledání, nákup, košík, poptávka, navigace Zpět i měření ostatních událostí. Zavaděč zůstal 4,03 kB gzip (limit 4,1), aplikace 28,15 kB gzip (limit 29, 3.2.0: 27,65), stahuje se jen při interakci.
+- **Přístupnost a mobil.** Odkaz je v `<a>` (ne tlačítko), vizuálně stejný čip s čárkovaným okrajem; ≥ 44 px na mobilu, tmavší text poznámky (kontrast ≥ 4,5 : 1). Emulace iPhone 13 v Chromiu, ne fyzický iPhone.
+
+**Postup vydání 3.3.0** (podle stávajícího systému):
+
+1. Test na živém webu: nasadit `dist/3.3.0/` do `main` (`stable` zůstává 3.2.0, zákazníci nic nepoznají) a otevřít `https://www.promontaz.cz/?pmj_ver=3.3.0&pmj=test`. Zpět: `?pmj_ver=reset`.
+2. Ručně ověřit checklist níže (hlavně že odkaz opravdu otevře firemního poradce – z vývojového prostředí ho ověřit nešlo).
+3. Po schválení majitele: `package.json → "jarda": {"stable": "3.3.0"}`, `npm run build`, commit „Vydání (schváleno majitelem): stable → 3.3.0“ do `main`. Do 10 min mají všichni 3.3.0.
+4. **Rollback:** `"stable": "3.2.0"` + `npm run build` + commit. Rychlé vypnutí jen AI bez návratu verze: `ai_advisor.enabled: false` v `config.app.json`. Zveřejněné adresáře `dist/3.x.y/` se nemění.
+
+**Checklist ručního testu 3.3.0** (`?pmj_ver=3.3.0&pmj=test`):
+
+- [ ] Hlavní nabídka: čip „✨ Poradit se s AI“ + věta o ChatGPT. Klik otevře **novou záložku** s firemním poradcem, záložka s webem i Jarda zůstanou.
+- [ ] Před klikem v záložce Síť (DevTools) nic z chatgpt.com.
+- [ ] Do košíku vložit zboží, přidat položky do seznamu, rozepsat poptávku (telefon + příloha) → klik na AI → vrátit se: košík, seznam, text i příloha beze změny.
+- [ ] Hledání „zlatý hřebík 3x50“ → nabídka AI. „osb 18?“ → výsledky + nabídka AI. „osb 18“ → bez nabídky AI.
+- [ ] iPhone Safari a Android Chrome: čip i tlačítko jdou klepnout, otevře se nová záložka (případně aplikace ChatGPT), po návratu je Jarda otevřený.
+- [ ] GA4 DebugView: `jarda_ai_advisor_click` s `ai_source` a `page_type`, nic dalšího.
+
 ## Novinky 3.2
 
 Zákazník nikdy neuvízne a nic neztratí. Žádné nové chatovací funkce, žádná nová data.
@@ -172,6 +208,7 @@ Web nemá GTM, jen gtag.js se skupinou `GA4` (`G-3KY8CWHMHY`) a Google Ads. Jard
 | `jarda_calc_click` | `calc`, `from` (chip/search) |
 | `jarda_api_add` | `api_source` (např. kalk-osb), `items_added` |
 | `jarda_nav` (3.2) | `nav` (back/home/resume/edit_query), `from`, `to` (typ kroku) |
+| `jarda_ai_advisor_click` (3.3) | `ai_source` (menu/no_results/index_error/complex), `page_type` |
 | `jarda_list_view` | `list_count` |
 | `jarda_quote_start` | `list_count`, `quote_source` |
 | `jarda_quote_submit` | `lead_id`, `items_count`, `attachments_count`, `has_zip`, `has_ico`, `quote_source` |
@@ -213,8 +250,8 @@ node test/live/live.cjs
 npm run perf
 ```
 
-- `npm test`: hledání, záměry, množství a seznam, nákupní údaje ze **skutečných stránek produktů** (`test/fixtures/*.html.gz`), neuvedený počet a jednotka z indexu. 37 testů.
-- `npm run test:e2e`: 61 scénářů v Chromiu nad `demo.html` (3.2: navigace Zpět/nabídka/pokračovat, přílohy a koncept při přechodech, dvojí odeslání, dvojí vložení do košíku) (desktop a mobil, přístupnost axe-core, bez sítě).
+- `npm test`: hledání, záměry, množství a seznam, nákupní údaje ze **skutečných stránek produktů** (`test/fixtures/*.html.gz`), neuvedený počet a jednotka z indexu, AI poradce (config, neplatná adresa, složitý dotaz). 42 testů (+1 přeskočený).
+- `npm run test:e2e`: 70 scénářů v Chromiu nad `demo.html` (3.2: navigace Zpět/nabídka/pokračovat, přílohy a koncept při přechodech, dvojí odeslání, dvojí vložení do košíku; 3.3: AI poradce – nová záložka, `noreferrer`, zachování košíku/seznamu/poptávky, neúspěšné a složité hledání, vypnutí v configu, měření bez osobních údajů, mobil, axe) (desktop a mobil, přístupnost axe-core, bez sítě). `PROGRESS=1` vypisuje kroky průběžně.
 - `PAGES=1 node test/live/ga4-commands.cjs` (`PAGES=stable` po přepnutí): GA4 na úrovni příkazů gtag na živém webu. Každá akce dává právě 1 událost, vždy `send_to: GA4`, bez osobních údajů a bez duplicity po obnovení. 8 kontrol.
 - `REAL=1 node test/live/quote-real.cjs` (`LOCAL=1` = nenasazená verze, `ONLY=files`): **skutečná** testová poptávka na info@ (předmět „TEST –“, fiktivní telefon), bez přílohy i s přílohami. Kontroluje přijetí, prázdný seznam a 0× `form_*` v GA4. Spouštět jen vědomě.
 - `test/live/channel.cjs` a `consent.cjs` jsou z doby přechodu v2 → kanál. `consent.cjs` potřebuje přístup na googletagmanager.com a google-analytics.com.

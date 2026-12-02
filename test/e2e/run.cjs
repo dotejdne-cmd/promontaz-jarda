@@ -34,6 +34,7 @@ function productHtml(slug) {
 const VER = require('../../package.json').version;
 const STABLE = String((require('../../package.json').jarda || {}).stable || '2'), DEF = STABLE === '2' ? 'v2' : STABLE; // výchozí verze kanálu
 async function step(name, fn) {
+  if (process.env.PROGRESS) console.error('… ' + name);
   try { await fn(); results.push('✓ ' + name); }
   catch (e) { failed++; results.push('✗ ' + name + '\n    ' + String(e.message).split("\n").slice(0, +(process.env.ELINES || 4)).join('\n    ')); }
 }
@@ -767,6 +768,131 @@ async function openJarda(pg) { await pg.waitForSelector('.pmj-fab'); await pg.cl
     await mp.tap('.pmj-navb'); await mp.waitForSelector('.pmj-nav[hidden]', { state: 'attached' });
     if (process.env.SHOTS) await mp.screenshot({ path: process.env.SHOTS + '/e2e-mobile-nav.png' });
     await mc.close();
+  });
+  /* ---------- 3.3: AI poradce ProMontaz.cz (odkaz do ChatGPT v nové záložce) ---------- */
+  const AIURL = 'https://chatgpt.com/b/promontaz-cz';
+  const aiEv = pg => pg.evaluate(() => dataLayer.filter(o => o.event === 'jarda_ai_advisor_click'));
+  let ctxAI, pAI; const aiReq = [], aiRef = [];
+  await step('3.3 AI: tlačítko „✨ Poradit se s AI“ v hlavní nabídce – odkaz s target=_blank a rel=noopener noreferrer, jasně uvedeno ChatGPT, žádný požadavek před klikem', async () => {
+    ctxAI = await br.newContext({ viewport: { width: 1280, height: 860 } }); await ctxSetup(ctxAI, errs);
+    ctxAI.on('request', q => { if (/chatgpt\.com|openai\.com/.test(q.url())) { aiReq.push(q.url()); aiRef.push(q.headers().referer); } });
+    pAI = await ctxAI.newPage();
+    const reqsAI = []; pAI.on('request', q => reqsAI.push(q.url()));
+    await pAI.goto(B + '?page=category'); await openJarda(pAI);
+    const a = await pAI.$('a.pmj-chip:has-text("✨ Poradit se s AI")');
+    assert.ok(a, 'chip je odkaz s přesným popiskem');
+    assert.equal(await a.getAttribute('href'), AIURL); assert.equal(await a.getAttribute('target'), '_blank'); assert.equal(await a.getAttribute('rel'), 'noopener noreferrer');
+    assert.match(await a.getAttribute('aria-label'), /ChatGPT.*nové záložce/);
+    assert.match(await pAI.textContent('.pmj-ai-note'), /ChatGPT v nové záložce/);
+    assert.match(await pAI.textContent('.pmj-ai-note'), /košík, seznam i rozepsaná poptávka tu zůstanou/);
+    assert.equal(await pAI.$$eval('.pmj-chips iframe, .pmj-root iframe', x => x.length), 0, 'žádný iframe');
+    await pAI.type('.pmj-q', 'v'); await pAI.waitForTimeout(300); await pAI.fill('.pmj-q', '');
+    assert.deepEqual(aiReq, [], 'ChatGPT se nestahuje, dokud zákazník neklikne');
+    assert.ok(!reqsAI.some(u => /chatgpt|openai/.test(u)));
+    assert.deepEqual(await aiEv(pAI), []);
+  });
+  await step('3.3 AI: klik otevře novou záložku, Jarda i stránka zůstanou, měří se jen jarda_ai_advisor_click bez osobních údajů (GA4 send_to)', async () => {
+    const before = pAI.url();
+    const [pop] = await Promise.all([ctxAI.waitForEvent('page'), pAI.click('a.pmj-chip:has-text("Poradit se s AI")')]);
+    await pop.waitForEvent('framenavigated', { timeout: 3000 }).catch(() => {});
+    assert.ok(aiReq.includes(AIURL), 'nová záložka míří na adresu z configu: ' + aiReq.join(' '));
+    assert.deepEqual(aiRef, [undefined], 'noreferrer: ChatGPT nedostane adresu stránky (Referer)');
+    await pop.close();
+    assert.equal(pAI.url(), before, 'původní stránka se nepřesměrovala');
+    assert.equal(await pAI.getAttribute('.pmj-fab', 'aria-expanded'), 'true'); assert.ok(await pAI.isVisible('.pmj-panel'));
+    const e = await aiEv(pAI);
+    assert.equal(e.length, 1);
+    assert.deepEqual(Object.keys(e[0]).sort(), ['ai_source', 'event', 'jarda_version', 'page_type']);
+    assert.equal(e[0].ai_source, 'menu'); assert.equal(e[0].page_type, 'category');
+    const g = await pAI.evaluate(() => window.__gtag.filter(c => c[1] === 'jarda_ai_advisor_click'));
+    assert.equal(g.length, 1); assert.equal(g[0][0], 'event'); assert.equal(g[0][2].send_to, 'GA4');
+    assert.ok(!/@|\d{3} ?\d{3} ?\d{3}|chatgpt|http/i.test(JSON.stringify(g[0][2])), JSON.stringify(g[0][2]));
+    assert.equal(aiReq.length >= 1, true, 'po kliku se otevře ChatGPT (jen navigace nové záložky)');
+  });
+  await step('3.3 AI: košík, seznam, rozepsaná poptávka i přílohy zůstanou beze změny po kliku', async () => {
+    await pAI.goto(B + '?page=product'); await openJarda(pAI);
+    await ask(pAI, 'osb 18'); await pAI.waitForSelector('.pmj-card');
+    await pAI.click('.pmj-card .pmj-add'); await pAI.waitForSelector('.pmj-added');
+    await pAI.click('.pmj-bot:last-child .pmj-btn-primary:has-text("Nacenit seznam")'); await pAI.waitForSelector('.pmj-form');
+    await pAI.fill('.pmj-form input[type=tel]', '722 111 222');
+    await pAI.setInputFiles('.pmj-form input[type=file]', [{ name: 'foto.png', mimeType: 'image/png', buffer: PNG }]);
+    await pAI.waitForTimeout(600);
+    const snap = () => pAI.evaluate(() => ({ list: localStorage.pmj2_list, draft: sessionStorage.pmj2_draft, cart: JSON.stringify(window.__demoCart || null), files: document.querySelectorAll('.pmj-files li').length, tel: document.querySelector('.pmj-form input[type=tel]').value, url: location.href }));
+    const s0 = await snap();
+    await pAI.click('.pmj-nav .pmj-navh'); await pAI.waitForSelector('a.pmj-chip:has-text("Poradit se s AI")');
+    const [pop] = await Promise.all([ctxAI.waitForEvent('page'), pAI.click('a.pmj-chip:has-text("Poradit se s AI")')]); await pop.close();
+    await pAI.click('.pmj-resume .pmj-btn-primary'); await pAI.waitForSelector('.pmj-form');
+    const s1 = await snap();
+    assert.deepEqual(s1, s0); assert.equal(s1.tel, '722 111 222'); assert.equal(s1.files, 1); assert.ok(JSON.parse(s1.list).length === 1);
+    assert.equal(await pAI.$$eval('.pmj-form', f => f.length), 1);
+  });
+  await step('3.3 AI: neúspěšné hledání nabídne AI (zdroj no_results), složitý dotaz také (complex); běžné hledání AI nenabízí', async () => {
+    await pAI.goto(B + '?page=category'); await openJarda(pAI);
+    await ask(pAI, 'osb 18'); await pAI.waitForSelector('.pmj-card');
+    assert.equal(await pAI.$$eval('.pmj-bot .pmj-ai', x => x.length), 0, 'běžné hledání: žádná nabídka AI');
+    await ask(pAI, 'zlatý hřebík 3x50'); await pAI.waitForSelector('.pmj-bot:last-child .pmj-ai');
+    assert.match(await lastBot(pAI), /Nenašli jste\? .*AI poradce/s); assert.match(await lastBot(pAI), /otevře v ChatGPT v nové záložce/);
+    assert.equal(await pAI.getAttribute('.pmj-bot:last-child .pmj-ai a', 'target'), '_blank'); assert.equal(await pAI.getAttribute('.pmj-bot:last-child .pmj-ai a', 'rel'), 'noopener noreferrer');
+    let [pop] = await Promise.all([ctxAI.waitForEvent('page'), pAI.click('.pmj-bot:last-child .pmj-ai a')]); await pop.close();
+    await ask(pAI, 'osb 18?'); await pAI.waitForSelector('.pmj-bot:last-child .pmj-card'); await pAI.waitForSelector('.pmj-bot:last-child .pmj-ai');
+    [pop] = await Promise.all([ctxAI.waitForEvent('page'), pAI.click('.pmj-bot:last-child .pmj-ai a')]); await pop.close();
+    assert.deepEqual((await aiEv(pAI)).map(o => o.ai_source), ['no_results', 'complex']);
+    assert.ok((await aiEv(pAI)).every(o => !('search_term' in o) && !/zlat|OSB|vrut/i.test(JSON.stringify(o))), 'dotaz se neměří');
+    assert.equal(await pAI.$$eval('.pmj-bot:last-child .pmj-card', x => x.length > 0), true);
+  });
+  await step('3.3 AI: Zpět nabídku zopakuje bez nového měření; nedostupný katalog nabídne AI (index_error)', async () => {
+    const n0 = (await aiEv(pAI)).length;
+    await pAI.click('.pmj-navb:not(.pmj-navh)'); await pAI.waitForTimeout(200);
+    assert.equal((await aiEv(pAI)).length, n0);
+    await pAI.goto(B + '?page=category&index=broken'); await openJarda(pAI);
+    await ask(pAI, 'osb 18'); await pAI.waitForSelector('.pmj-bot:last-child .pmj-ai');
+    const [pop] = await Promise.all([ctxAI.waitForEvent('page'), pAI.click('.pmj-bot:last-child .pmj-ai a')]); await pop.close();
+    assert.equal((await aiEv(pAI)).pop().ai_source, 'index_error');
+  });
+  await step('3.3 AI: enabled=false v configu funkci vypne; neplatná (ne-https) adresa také; adresa se bere z configu', async () => {
+    for (const [ov, shown] of [[{ ai_advisor: { enabled: false } }, false], [{ ai_advisor: { url: 'http://chatgpt.com/b/x' } }, false], [{ ai_advisor: { url: 'https://chatgpt.com/b/jina' } }, true]]) {
+      const c = await br.newContext({ viewport: { width: 1280, height: 860 } }); await ctxSetup(c, errs);
+      const q = await c.newPage(); await q.addInitScript(o => { window.PMJ_APP_CONFIG_OVERRIDE = o; }, ov);
+      await q.goto(B + '?page=category'); await openJarda(q);
+      assert.equal((await q.$$('a.pmj-chip-ai')).length, shown ? 1 : 0, JSON.stringify(ov));
+      assert.equal((await q.$$('.pmj-ai-note')).length, shown ? 1 : 0);
+      if (shown) assert.equal(await q.getAttribute('a.pmj-chip-ai', 'href'), 'https://chatgpt.com/b/jina');
+      else { await ask(q, 'zlatý hřebík 3x50'); await q.waitForSelector('.pmj-bot:last-child .pmj-btn'); assert.equal(await q.$$eval('.pmj-ai', x => x.length), 0); assert.ok(!/ChatGPT/.test(await q.evaluate(() => document.querySelector('.pmj-root').innerText))); }
+      await c.close();
+    }
+  });
+  await step('3.3 AI: přístupnost (axe) hlavní nabídky a nabídky u neúspěšného hledání', async () => {
+    await pAI.goto(B + '?page=category'); await openJarda(pAI);
+    await pAI.addScriptTag({ path: require.resolve('axe-core') });
+    // jen prvky 3.3 (starší .pmj-small, .pmj-role a .pmj-linkbtn mají kontrast 3,6 : 1 už v 3.2 – bez změny stylu Jardy)
+    const axeAI = () => pAI.evaluate(() => axe.run({ include: [['a.pmj-chip-ai'], ['.pmj-ai-note'], ['.pmj-ai']] }, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa'] }));
+    const fmt = r => r.violations.map(v => v.id + ': ' + v.nodes.map(n => n.target.join(' ') + ' ' + (n.any[0] || {}).message).join(' | '));
+    let r = await axeAI(); assert.equal(r.passes.length > 0, true); assert.deepEqual(fmt(r), []);
+    await ask(pAI, 'zlatý hřebík 3x50'); await pAI.waitForSelector('.pmj-bot:last-child .pmj-ai');
+    r = await axeAI(); assert.deepEqual(fmt(r), []);
+  });
+  await step('3.3 AI: celková síť – nikdy nic z chatgpt.com, dokud zákazník neklikl (hledání, košík, poptávka)', async () => {
+    const c = await br.newContext({ viewport: { width: 1280, height: 860 } }); await ctxSetup(c, errs);
+    const r = []; c.on('request', q => { if (/chatgpt|openai/.test(q.url())) r.push(q.url()); });
+    const q = await c.newPage(); await q.goto(B + '?page=product'); await openJarda(q);
+    await ask(q, 'osb 18'); await q.waitForSelector('.pmj-card'); await ask(q, 'zlatý hřebík 3x50'); await q.waitForTimeout(300);
+    await q.click('.pmj-listbtn'); await q.waitForTimeout(200);
+    assert.deepEqual(r, []); await c.close();
+  });
+  await step('3.3 AI mobil (emulace iPhone 13 v Chromiu): chip ≥ 44 px, bez vodorovného posunu, klepnutí otevře novou záložku a Jarda zůstane', async () => {
+    const mc = await br.newContext({ ...devices['iPhone 13'] }); await ctxSetup(mc, errs);
+    const mp = await mc.newPage();
+    await mp.goto(B + '?page=category'); await mp.waitForSelector('.pmj-fab'); await mp.tap('.pmj-fab'); await mp.waitForSelector('a.pmj-chip-ai');
+    const m = await mp.evaluate(() => { const a = document.querySelector('a.pmj-chip-ai').getBoundingClientRect(), r = document.querySelector('.pmj-root').getBoundingClientRect();
+      return { h: a.height, w: a.width, rw: r.width, sw: document.documentElement.scrollWidth, iw: innerWidth, overflow: [...document.querySelectorAll('.pmj-panel *')].filter(x => x.getBoundingClientRect().right > innerWidth + 1).length }; });
+    assert.ok(m.h >= 44, JSON.stringify(m)); assert.equal(m.sw, m.iw); assert.equal(m.overflow, 0, JSON.stringify(m));
+    const [pop] = await Promise.all([mc.waitForEvent('page'), mp.tap('a.pmj-chip-ai')]); await pop.close();
+    assert.ok(await mp.isVisible('.pmj-panel')); assert.equal((await aiEv(mp)).length, 1);
+    await mp.fill('.pmj-q', 'zlatý hřebík 3x50'); await mp.press('.pmj-q', 'Enter'); await mp.waitForSelector('.pmj-bot:last-child .pmj-ai a');
+    const sm = await mp.$$eval('.pmj-panel button, .pmj-panel a.pmj-btn, .pmj-panel a.pmj-chip', a => a.filter(x => x.offsetParent && x.getBoundingClientRect().height < 44 && !x.classList.contains('pmj-linkbtn')).map(x => x.textContent));
+    assert.deepEqual(sm, []); assert.equal(await mp.evaluate(() => document.documentElement.scrollWidth === innerWidth), true);
+    if (process.env.SHOTS) await mp.screenshot({ path: process.env.SHOTS + '/e2e-mobile-ai.png' });
+    await mc.close(); await ctxAI.close();
   });
   await step('bez chyb JavaScriptu', async () => { assert.deepEqual(errs, []); });
 
