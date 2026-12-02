@@ -2,8 +2,7 @@
 
 Lehký průvodce nákupem bez AI a bez placených služeb. Najde materiál v katalogu (fotka, cena s DPH, kód, odkaz), vloží jednoduché produkty do košíku přes Shoptet, sestaví seznam k nacenění a odešle B2B poptávku i s přílohami. Na dotazy k dopravě, platbě, objednávkám a fakturám odpovídá jen texty z configu a odkazy. Nic si nevymýšlí: žádná skladovost, termíny, slevy ani technická doporučení.
 
-**Stav (2. 12. 2026):** zákazníci mají **3.2.0** (kanál `stable`, vydáno na základě předběžného schválení majitele). Rollback: `"stable": "3.1.1"` + `npm run build` + commit do `main`. Viz [Novinky 3.2](#novinky-32).
-**3.3.0 (AI poradce) je připravena jako testovací verze, `stable` zůstává 3.2.0** – viz [Novinky 3.3](#novinky-33) a postup vydání tam.
+**Stav (2. 12. 2026):** zákazníci mají **3.3.0** (kanál `stable`, vydáno na základě schválení majitele, s AI poradcem). Rollback: `"stable": "3.2.0"` + `npm run build` + commit do `main`. Viz [Novinky 3.3](#novinky-33) a [Novinky 3.2](#novinky-32).
 
 **3.1.1** (oprava proti 3.1.0, chyba byla i v 3.0.7):
 - Poptávka s přílohami spouštěla automatické sledování formulářů v GA4 (`form_start` a `form_submit`, zjištěno živě s funkčním gtag.js). Gtag přepisuje `HTMLFormElement.prototype.submit`, proto se skrytý formulář teď odesílá nativní funkcí z prázdného iframe. Ověřeno skutečnou poptávkou: přijata, 0× `form_*`.
@@ -120,7 +119,7 @@ Zápatí bude mít jediný řádek, **kanál** `dist/stable/jarda.min.js`:
 
 **Postup vydání 3.3.0** (podle stávajícího systému):
 
-1. Test na živém webu: nasadit `dist/3.3.0/` do `main` (`stable` zůstává 3.2.0, zákazníci nic nepoznají) a otevřít `https://www.promontaz.cz/?pmj_ver=3.3.0&pmj=test`. Zpět: `?pmj_ver=reset`.
+1. (provedeno 2. 12. 2026) Test na živém webu: nasadit `dist/3.3.0/` do `main` (`stable` zůstává 3.2.0, zákazníci nic nepoznají) a otevřít `https://www.promontaz.cz/?pmj_ver=3.3.0&pmj=test`. Zpět: `?pmj_ver=reset`.
 2. Ručně ověřit checklist níže (hlavně že odkaz opravdu otevře firemního poradce – z vývojového prostředí ho ověřit nešlo).
 3. Po schválení majitele: `package.json → "jarda": {"stable": "3.3.0"}`, `npm run build`, commit „Vydání (schváleno majitelem): stable → 3.3.0“ do `main`. Do 10 min mají všichni 3.3.0.
 4. **Rollback:** `"stable": "3.2.0"` + `npm run build` + commit. Rychlé vypnutí jen AI bez návratu verze: `ai_advisor.enabled: false` v `config.app.json`. Zveřejněné adresáře `dist/3.x.y/` se nemění.
